@@ -1,0 +1,16 @@
+From: orders@apple.com
+To: ranjiv.jithendran@gmail.com
+Subject: Your Apple Store order confirmation
+
+Thank you for your order from the Apple Store.
+
+Order #W1029384756
+Order date: June 5, 2026
+
+Apple Magic Keyboard & accessories bundle .... $829.00
+AppleCare ................................... $49.00
+Tax ........................................ $22.00
+
+Order total: $900.00
+
+This item will ship in 3-5 business days.

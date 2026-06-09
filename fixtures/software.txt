@@ -1,0 +1,18 @@
+From: billing@figma.com
+To: ranjiv.jithendran@gmail.com
+Subject: Figma — payment receipt
+
+Hi Ranjiv,
+
+This confirms your monthly Figma Organization subscription payment.
+
+Invoice: FIG-2026-559203
+Billing date: June 1, 2026
+
+Figma Organization (2 seats) ...... $180.00
+Tax ............................... $19.80
+
+Amount charged: $199.80
+
+Your plan renews automatically each month.
+— The Figma Team

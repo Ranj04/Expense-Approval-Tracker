@@ -1,0 +1,17 @@
+From: receipts@bluebottlecoffee.com
+To: ranjiv.jithendran@gmail.com
+Subject: Your Blue Bottle Coffee receipt
+
+Thanks for stopping by Blue Bottle Coffee!
+
+Order #48213
+Date: June 3, 2026
+
+1x Cappuccino .......... $5.50
+1x Almond Croissant .... $4.75
+Tax .................... $1.78
+
+Total: $12.03
+
+Paid with Visa ending 4412.
+See you next time!
