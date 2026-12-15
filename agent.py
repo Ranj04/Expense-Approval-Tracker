@@ -13,6 +13,7 @@ wrapping these toolkit schemas (a `humanParameterName` field Vertex rejects). So
 declare the tools natively for the google-genai client and route each model tool
 call to Composio's verified tools.execute() under the hood.
 """
+import functools
 import json
 import time
 from datetime import datetime, timezone
@@ -25,7 +26,13 @@ from google import genai
 from google.genai import types
 from google.genai import errors as genai_errors
 
-_client = genai.Client(api_key=config.GEMINI_API_KEY)
+
+@functools.cache
+def _client() -> genai.Client:
+    """Create the Gemini client on first use, so importing this module needs no key."""
+    return genai.Client(api_key=config.GEMINI_API_KEY)
+
+
 # Primary + -lite fallback. The free tier caps each model at ~20 requests/day, so when
 # the primary is exhausted we fall back to the lite model (separate quota bucket).
 _MODELS = ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
@@ -152,7 +159,7 @@ def _send(chat, message):
 
 
 def _new_chat(model: str):
-    return _client.chats.create(
+    return _client().chats.create(
         model=model,
         config=types.GenerateContentConfig(
             system_instruction=_SYSTEM,

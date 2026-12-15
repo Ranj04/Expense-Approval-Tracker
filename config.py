@@ -1,4 +1,10 @@
-"""Loads environment config from .env. Imported by everything that needs secrets."""
+"""Loads environment config from .env. Imported by everything that needs secrets.
+
+Values are read lazily: importing this module never raises, so the code can be
+imported by tests and tooling without real secrets. `config.SHEET_ID` (and the other
+required keys) still works as an attribute and raises a clear error the first time
+it is read while unset. Entry scripts call `validate()` at start-up to fail fast.
+"""
 import os
 import sys
 
@@ -14,8 +20,11 @@ for _stream in (sys.stdout, sys.stderr):
 
 load_dotenv()
 
+REQUIRED = ("COMPOSIO_API_KEY", "GEMINI_API_KEY", "USER_ID", "SHEET_ID", "TELEGRAM_CHAT_ID")
 
-def _require(key: str) -> str:
+
+def require(key: str) -> str:
+    """Return the env var `key`, or raise if it is missing or empty."""
     val = os.environ.get(key)
     if not val:
         raise RuntimeError(
@@ -24,8 +33,23 @@ def _require(key: str) -> str:
     return val
 
 
-COMPOSIO_API_KEY = _require("COMPOSIO_API_KEY")
-GEMINI_API_KEY = _require("GEMINI_API_KEY")
-USER_ID = _require("USER_ID")
-SHEET_ID = _require("SHEET_ID")
-TELEGRAM_CHAT_ID = _require("TELEGRAM_CHAT_ID")
+def optional(key: str, default: str | None = None) -> str | None:
+    """Return the env var `key`, or `default` if it is missing or empty."""
+    return os.environ.get(key) or default
+
+
+def validate(keys: tuple[str, ...] = REQUIRED) -> None:
+    """Raise one error listing every missing key. Call this at entry-script start."""
+    missing = [k for k in keys if not os.environ.get(k)]
+    if missing:
+        raise RuntimeError(
+            f"Missing required env vars: {', '.join(missing)}. "
+            "Copy .env.example to .env and fill them in."
+        )
+
+
+def __getattr__(name: str) -> str:
+    # PEP 562: `config.SHEET_ID` etc. are resolved at access time, not import time.
+    if name in REQUIRED:
+        return require(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

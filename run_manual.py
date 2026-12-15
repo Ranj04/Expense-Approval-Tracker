@@ -7,10 +7,12 @@ Usage:
 import os
 import sys
 
+import config
 from agent import process_receipt
 
 
 def main() -> None:
+    config.validate()
     if len(sys.argv) > 1:
         path = sys.argv[1]
         with open(path, encoding="utf-8") as f:

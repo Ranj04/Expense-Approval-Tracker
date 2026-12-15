@@ -66,6 +66,7 @@ def check_telegram() -> None:
 
 
 if __name__ == "__main__":
+    config.validate()
     print(f"Running smoke test as user_id={config.USER_ID}\n")
     check_gmail()
     check_sheets()

@@ -54,6 +54,7 @@ def _save_seen(seen: set) -> None:
 
 
 def main() -> None:
+    config.validate()
     seen = _load_seen()
     if not seen:
         for m in _fetch_recent():

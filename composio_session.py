@@ -10,7 +10,9 @@ Verified against live Composio v3 docs (June 2026):
   - composio.provider.execute_tool_call(user_id=..., function_call=fc)  # Gemini agent path
   - composio.tools.execute(slug, user_id=..., arguments={...})  # direct path, Phase 0/1
 """
-import config  # noqa: F401  (loads .env on import)
+import functools
+
+import config  # loads .env on import; keys are read lazily
 
 from composio import Composio
 from composio_google import GoogleProvider
@@ -21,7 +23,12 @@ SHEETS_APPEND = "GOOGLESHEETS_SPREADSHEETS_VALUES_APPEND"
 SHEETS_GET = "GOOGLESHEETS_BATCH_GET"
 TELEGRAM_SEND = "TELEGRAM_SEND_MESSAGE"
 
-composio = Composio(provider=GoogleProvider(), api_key=config.COMPOSIO_API_KEY)
+
+
+@functools.cache
+def client() -> Composio:
+    """Create the Composio client on first use, so importing this module needs no key."""
+    return Composio(provider=GoogleProvider(), api_key=config.COMPOSIO_API_KEY)
 
 
 def execute(slug: str, arguments: dict) -> dict:
@@ -31,7 +38,7 @@ def execute(slug: str, arguments: dict) -> dict:
     v3 requires an explicit version for manual execute(), and this matches what
     Composio's own agent path (tools.get) does internally.
     """
-    return composio.tools.execute(
+    return client().tools.execute(
         slug,
         user_id=config.USER_ID,
         arguments=arguments,
