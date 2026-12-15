@@ -122,11 +122,10 @@ def test_only_one_row_and_one_notify(run):
 
 
 def test_notify_before_record_is_refused(run):
-    summary, executed = run(
-        [_Call("notify_auto_approved", {"message": "x"})],
-    )
-    assert executed == []
-    assert summary["decision"] is None
+    with pytest.raises(agent.ReceiptNotProcessed) as exc:
+        run([_Call("notify_auto_approved", {"message": "x"})])
+    assert exc.value.summary["decision"] is None
+    assert exc.value.summary["tools_called"] == []
 
 
 def test_missing_notify_is_sent_by_code(run):
@@ -138,14 +137,26 @@ def test_missing_notify_is_sent_by_code(run):
 
 @pytest.mark.parametrize("bad", ["abc", -5, None, True, float("nan")])
 def test_bad_amount_records_nothing(run, bad):
-    summary, executed = run([_record(bad, policy.AUTO_APPROVED)])
-    assert executed == []
-    assert summary["decision"] is None
+    with pytest.raises(agent.ReceiptNotProcessed):
+        run([_record(bad, policy.AUTO_APPROVED)])
 
 
 def test_unknown_tool_is_not_executed(run):
-    summary, executed = run([_Call("delete_sheet", {})])
-    assert executed == []
+    with pytest.raises(agent.ReceiptNotProcessed) as exc:
+        run([_Call("delete_sheet", {})])
+    assert exc.value.summary["tools_called"] == []
+
+
+def test_failed_notification_is_reported(monkeypatch, tmp_path):
+    def execute(slug, arguments):
+        return {"successful": slug != TELEGRAM_SEND, "error": "telegram down"}
+
+    monkeypatch.setattr(agent, "execute", execute)
+    monkeypatch.setattr(agent, "_TRACE_PATH", str(tmp_path / "trace.jsonl"))
+    monkeypatch.setattr(agent, "_new_chat", lambda model: _Chat(
+        [[_record(12.03, policy.AUTO_APPROVED)]]))
+    with pytest.raises(agent.ReceiptNotProcessed, match="no notification"):
+        agent.process_receipt("Total: $12.03")
 
 
 def _run_with_email(monkeypatch, tmp_path, email, *turns):

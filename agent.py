@@ -182,6 +182,14 @@ def _largest_dollar_amount(text: str) -> float | None:
     return max(amounts) if amounts else None
 
 
+class ReceiptNotProcessed(RuntimeError):
+    """process_receipt could not record the row and send the notification."""
+
+    def __init__(self, message: str, summary: dict) -> None:
+        super().__init__(f"{message} (tools called: {summary['tools_called']})")
+        self.summary = summary
+
+
 class _ReceiptState:
     """What has already happened for one receipt: at most one row, at most one notify."""
 
@@ -333,4 +341,11 @@ def process_receipt(email_text: str, source: str = "manual", case: str = "-") ->
     if state.decision is not None and not state.notified:
         _notify(state, _DECISION_TOOL[state.decision], state.justification, source, case)
 
+    # Don't report success unless the Sheet row and the notification both went through;
+    # callers (poller, webhook) then record or log the failure.
+    if state.decision is None:
+        raise ReceiptNotProcessed("no expense row was recorded", state.summary())
+    if not state.notified:
+        raise ReceiptNotProcessed("the expense row was recorded but no notification was sent",
+                                  state.summary())
     return state.summary()
