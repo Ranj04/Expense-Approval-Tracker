@@ -6,9 +6,11 @@ local module of that name shadows it (cwd wins on sys.path), breaking `import co
 
 Verified against live Composio v3 docs (June 2026):
   - Composio(provider=GoogleProvider())              # providers/google (Gemini)
-  - composio.tools.get(user_id=..., tools=[...])      # agent path, used Phase 2
-  - composio.provider.execute_tool_call(user_id=..., function_call=fc)  # Gemini agent path
-  - composio.tools.execute(slug, user_id=..., arguments={...})  # direct path, Phase 0/1
+  - composio.tools.execute(slug, user_id=..., arguments={...})  # the only call this code uses
+
+The provider's own agent path (composio.tools.get / provider.execute_tool_call) is not
+used: agent.py declares the tools natively for google-genai and every model tool call
+is run through execute() below.
 """
 import functools
 
