@@ -111,7 +111,9 @@ def _build_call(name: str, args: dict) -> tuple[str, dict]:
         return SHEETS_APPEND, {
             "spreadsheetId": config.SHEET_ID,
             "range": "Sheet1!A1",
-            "valueInputOption": "USER_ENTERED",
+            # RAW, not USER_ENTERED: vendor/justification come from untrusted email
+            # text, and USER_ENTERED would run a value like "=IMPORTXML(...)" as a formula.
+            "valueInputOption": "RAW",
             "values": [[
                 args.get("date", ""),
                 args.get("vendor", ""),

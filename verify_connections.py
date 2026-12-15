@@ -43,7 +43,7 @@ def check_sheets() -> None:
             {
                 "spreadsheetId": config.SHEET_ID,
                 "range": "Sheet1!A1",
-                "valueInputOption": "USER_ENTERED",
+                "valueInputOption": "RAW",
                 "values": [["smoke test", ts]],
             },
         )
