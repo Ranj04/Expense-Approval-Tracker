@@ -118,9 +118,15 @@ async def webhook(request: Request, background_tasks: BackgroundTasks):
         except ValueError:
             pass
 
-    raw_body = await request.body()
-    if len(raw_body) > MAX_BODY_BYTES:
-        raise HTTPException(status_code=413, detail="request body too large")
+    # Read the body in chunks and stop at the cap, so a chunked request with no
+    # Content-Length can't make us buffer an unbounded body before the check.
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_BODY_BYTES:
+            raise HTTPException(status_code=413, detail="request body too large")
+        chunks.append(chunk)
+    raw_body = b"".join(chunks)
 
     secret = config.optional("COMPOSIO_WEBHOOK_SECRET")
     if not secret:

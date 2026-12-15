@@ -191,3 +191,16 @@ def test_find_searches_nested_dicts_and_lists():
 
     assert webhook._find(payload, "wanted") == "value"
     assert webhook._find(payload, "missing") is None
+
+
+def test_oversized_chunked_body_without_length_is_rejected(client_and_calls):
+    client, calls = client_and_calls
+
+    def chunks():
+        for _ in range(5):
+            yield b"x" * (webhook.MAX_BODY_BYTES // 4)
+
+    response = client.post("/webhook", content=chunks())
+
+    assert response.status_code == 413
+    assert calls == []
