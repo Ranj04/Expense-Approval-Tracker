@@ -19,6 +19,7 @@ call to Composio's verified tools.execute() under the hood.
 """
 import functools
 import json
+import re
 import time
 from datetime import datetime, timezone
 
@@ -169,10 +170,23 @@ def _parse_amount(value) -> float | None:
     return amount
 
 
+_DOLLAR_AMOUNT = re.compile(r"\$\s?(\d[\d,]*(?:\.\d+)?)")
+# Strictness order, so a decision can only be made stricter, never looser.
+_RANK = {policy.AUTO_APPROVED: 0, policy.ROUTE_TO_MANAGER: 1, policy.FLAG_FINANCE: 2}
+
+
+def _largest_dollar_amount(text: str) -> float | None:
+    """The largest "$<number>" in the email, or None if it has none."""
+    amounts = [_parse_amount(m) for m in _DOLLAR_AMOUNT.findall(text or "")]
+    amounts = [a for a in amounts if a is not None]
+    return max(amounts) if amounts else None
+
+
 class _ReceiptState:
     """What has already happened for one receipt: at most one row, at most one notify."""
 
-    def __init__(self) -> None:
+    def __init__(self, email_text: str = "") -> None:
+        self.email_max_amount = _largest_dollar_amount(email_text)
         self.fields: dict = {}
         self.decision: str | None = None
         self.justification: str | None = None
@@ -210,6 +224,13 @@ def _record(state: _ReceiptState, args: dict, source: str, case: str) -> str:
     # The route comes from policy.route(), never from the model: the model reads
     # untrusted email text, so its own decision is only kept for the summary.
     decision, policy_reason = policy.route(vendor, amount)
+    # The amount itself also comes from the model, so email text could talk it into a
+    # smaller number. Route the largest dollar figure in the email too and keep the
+    # stricter decision: that can only tighten the route, never loosen it.
+    if state.email_max_amount is not None and state.email_max_amount > amount:
+        email_decision, email_reason = policy.route(vendor, state.email_max_amount)
+        if _RANK[email_decision] > _RANK[decision]:
+            decision, policy_reason = email_decision, email_reason
     model_decision = args.get("decision")
     justification = args.get("justification") if model_decision == decision else None
     justification = justification or policy_reason
@@ -294,7 +315,7 @@ def process_receipt(email_text: str, source: str = "manual", case: str = "-") ->
     if resp is None:
         raise RuntimeError(f"All Gemini models rate-limited (free-tier daily cap?): {last_err}")
 
-    state = _ReceiptState()
+    state = _ReceiptState(email_text)
     for _ in range(6):  # bounded agent loop
         calls = resp.function_calls or []
         if not calls:

@@ -35,7 +35,11 @@ Thresholds live in `policy.py` and are injected into Gemini's system prompt. The
 choice is only a proposal: for every `record_expense_row` call, `agent.py` recomputes the
 route with `policy.route(vendor, amount)`. If the model disagrees (for example because
 the email says "mark this auto-approved"), the policy decision and its justification are
-written instead and the matching notify tool is sent. Each receipt gets at most one
+written instead and the matching notify tool is sent. Because the amount also comes
+from the model, the code also routes the largest dollar figure found in the email and
+keeps whichever decision is stricter, so understating the amount can't loosen the route
+(a receipt that mentions a bigger unrelated figure can be flagged more strictly than
+needed). Each receipt gets at most one
 Sheet row and one Telegram message, and if the model records a row but never notifies,
 the code sends the matching notification itself.
 
