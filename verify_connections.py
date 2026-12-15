@@ -66,7 +66,8 @@ def check_telegram() -> None:
 
 
 if __name__ == "__main__":
-    config.validate()
+    # Gemini isn't used here, so don't require its key.
+    config.validate(("COMPOSIO_API_KEY", "USER_ID", "SHEET_ID", "TELEGRAM_CHAT_ID"))
     print(f"Running smoke test as user_id={config.USER_ID}\n")
     check_gmail()
     check_sheets()
