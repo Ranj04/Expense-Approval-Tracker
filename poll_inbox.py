@@ -57,6 +57,8 @@ def _record_failed_receipt(path: str | os.PathLike, message: dict, error: Except
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "messageId": message.get("messageId"),
         "subject": message.get("subject", "(no subject)"),
+        # Kept so the receipt can be re-run with run_manual.py (logs/ is gitignored).
+        "messageText": message.get("messageText", ""),
         "error": str(error),
     }
     with destination.open("a", encoding="utf-8") as f:

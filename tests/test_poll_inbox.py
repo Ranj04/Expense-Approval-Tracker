@@ -57,7 +57,8 @@ def test_fetch_recent_defaults_to_25(monkeypatch):
 
 def test_record_failed_receipt_appends_json_line(tmp_path):
     destination = tmp_path / "nested" / "failed_receipts.jsonl"
-    message = {"messageId": "message-123", "subject": "Laptop order"}
+    message = {"messageId": "message-123", "subject": "Laptop order",
+               "messageText": "Order total: $900.00"}
 
     poll_inbox._record_failed_receipt(destination, message, RuntimeError("Gemini failed"))
 
@@ -68,3 +69,4 @@ def test_record_failed_receipt_appends_json_line(tmp_path):
     assert record["messageId"] == "message-123"
     assert record["subject"] == "Laptop order"
     assert record["error"] == "Gemini failed"
+    assert record["messageText"] == "Order total: $900.00"
