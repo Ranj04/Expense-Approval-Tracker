@@ -1,8 +1,8 @@
 From: billing@figma.com
-To: ranjiv.jithendran@gmail.com
+To: you@example.com
 Subject: Figma — payment receipt
 
-Hi Ranjiv,
+Hi there,
 
 This confirms your monthly Figma Organization subscription payment.
 

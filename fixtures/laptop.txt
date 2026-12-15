@@ -1,5 +1,5 @@
 From: orders@apple.com
-To: ranjiv.jithendran@gmail.com
+To: you@example.com
 Subject: Your Apple Store order confirmation
 
 Thank you for your order from the Apple Store.

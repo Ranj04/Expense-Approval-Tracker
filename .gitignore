@@ -1,5 +1,7 @@
 # Secrets
 .env
+.env.*
+!.env.example
 
 # Python
 __pycache__/
@@ -8,11 +10,13 @@ __pycache__/
 venv/
 env/
 *.egg-info/
+.pytest_cache/
 
-# Logs (keep the dir + execution_trace.jsonl for submission; ignore local state)
-logs/*.local
-logs/seen_ids.json
+# Logs: keep the dir only. Runtime traces hold real receipt data, so never commit them.
+logs/*
+!logs/.gitkeep
 
 # OS / editor
 .DS_Store
 .vscode/
+.idea/
