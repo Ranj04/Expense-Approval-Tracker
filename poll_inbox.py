@@ -15,19 +15,27 @@ Polling the Gmail tool ourselves is the most demo-robust autonomous path.
 """
 import json
 import os
+import re
 import time
+from pathlib import Path
+from datetime import datetime, timezone
 
 import config  # loads .env + utf-8 stdout
 from composio_session import GMAIL_FETCH, execute
 from agent import process_receipt
 
 SEEN_PATH = "logs/seen_ids.json"
+FAILED_RECEIPTS_PATH = "logs/failed_receipts.jsonl"
 POLL_SECONDS = 15
 # Cheap pre-filter so we don't run non-receipts (security alerts, newsletters) through Gemini.
-_RECEIPT_HINTS = ("receipt", "invoice", "order", "payment", "total", "amount", "$")
+_RECEIPT_KEYWORD = re.compile(
+    r"\b(?:receipt|invoice|order|payment|total|amount|charged|billing)\b",
+    re.IGNORECASE,
+)
+_CURRENCY_AMOUNT = re.compile(r"\$\s?\d")
 
 
-def _fetch_recent(max_results: int = 8) -> list[dict]:
+def _fetch_recent(max_results: int = 25) -> list[dict]:
     r = execute(GMAIL_FETCH, {"max_results": max_results, "verbose": True,
                               "query": "in:inbox newer_than:1d"})
     if not r.get("successful"):
@@ -37,8 +45,22 @@ def _fetch_recent(max_results: int = 8) -> list[dict]:
 
 
 def _looks_like_receipt(m: dict) -> bool:
-    blob = f"{m.get('subject', '')} {m.get('messageText', '')}".lower()
-    return any(hint in blob for hint in _RECEIPT_HINTS)
+    blob = f"{m.get('subject', '')} {m.get('messageText', '')}"
+    return bool(_RECEIPT_KEYWORD.search(blob) and _CURRENCY_AMOUNT.search(blob))
+
+
+def _record_failed_receipt(path: str | os.PathLike, message: dict, error: Exception) -> None:
+    """Append one failed receipt record for later manual replay."""
+    destination = Path(path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    record = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "messageId": message.get("messageId"),
+        "subject": message.get("subject", "(no subject)"),
+        "error": str(error),
+    }
+    with destination.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
 def _load_seen() -> set:
@@ -80,6 +102,11 @@ def main() -> None:
                 print(f"  -> {res['decision']} via {' -> '.join(res['tools_called'])}")
             except Exception as e:  # keep the loop alive across a bad email
                 print("  pipeline error:", e)
+                _record_failed_receipt(FAILED_RECEIPTS_PATH, m, e)
+                print(
+                    f"  recorded in {FAILED_RECEIPTS_PATH}; "
+                    "re-run the message with run_manual.py"
+                )
         time.sleep(POLL_SECONDS)
 
 
