@@ -1,11 +1,15 @@
 """Core pipeline: process_receipt(email_text).
 
-Phase 2 — the agent owns the workflow.
-Instead of a hardcoded if/else, Gemini is given the policy + a set of tools and
-*decides* how to route each expense: it extracts the fields, picks which decision
-tool to fire (auto-approve / manager / finance-flag), and writes the justification.
-Composio executes every real action (Sheets + Telegram). Every tool call the model
-makes is appended to logs/execution_trace.jsonl (hackathon Deliverable #3).
+Gemini reads the receipt email, extracts the fields (vendor, amount, date, category),
+proposes a route and writes the justification, and chooses which tools to call
+(record_expense_row, then one notify_* tool). Composio executes every real action
+(Sheets + Telegram). Each executed tool call is appended to logs/execution_trace.jsonl.
+
+The route itself is enforced in code: the email body is untrusted input that can try to
+talk the model into a different decision, so every record_expense_row call is re-routed
+with policy.route(vendor, amount). If the model's decision disagrees, the policy wins
+(its justification is used and the matching notify tool is sent instead). Each receipt
+gets at most one Sheet row and at most one notification.
 
 Why Gemini-native function declarations instead of composio.tools.get():
 the composio_google provider is built on the deprecated `vertexai` SDK and crashes
@@ -93,7 +97,7 @@ _TOOLS = types.Tool(function_declarations=[
     ),
     types.FunctionDeclaration(
         name="notify_finance_flag",
-        description="Notify that the expense is flagged for finance (over limit or duplicate).",
+        description="Notify that the expense is flagged for finance (amount over the manager limit).",
         parameters_json_schema=_NOTIFY_SCHEMA,
     ),
 ])
@@ -146,6 +150,105 @@ def _log(source: str, case: str, name: str, slug: str, args: dict, status: str) 
         f.write(json.dumps(entry) + "\n")
 
 
+_DECISION_TOOL = {decision: tool for tool, (_, decision) in _NOTIFY_EMOJI.items()}
+
+
+def _parse_amount(value) -> float | None:
+    """Coerce the model's amount (number or text like "$1,299.00") to a float."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        amount = float(value)
+    else:
+        try:
+            amount = float(str(value).replace("$", "").replace(",", "").strip())
+        except ValueError:
+            return None
+    if amount != amount or amount < 0 or amount == float("inf"):  # NaN, negative, inf
+        return None
+    return amount
+
+
+class _ReceiptState:
+    """What has already happened for one receipt: at most one row, at most one notify."""
+
+    def __init__(self) -> None:
+        self.fields: dict = {}
+        self.decision: str | None = None
+        self.justification: str | None = None
+        self.model_decision: str | None = None
+        self.notified = False
+        self.tools_called: list[str] = []
+
+    def summary(self) -> dict:
+        return {
+            "fields": self.fields,
+            "decision": self.decision,
+            "justification": self.justification,
+            "model_decision": self.model_decision,
+            "overridden": self.decision is not None and self.model_decision != self.decision,
+            "tools_called": self.tools_called,
+        }
+
+
+def _run(state: _ReceiptState, name: str, args: dict, source: str, case: str) -> str:
+    slug, composio_args = _build_call(name, args)
+    result = execute(slug, composio_args)
+    status = "success" if result.get("successful") else f"error: {result.get('error')}"
+    _log(source, case, name, slug, args, status)
+    state.tools_called.append(name)
+    return status
+
+
+def _record(state: _ReceiptState, args: dict, source: str, case: str) -> str:
+    if state.decision is not None:
+        return "skipped: the expense row was already recorded for this receipt"
+    amount = _parse_amount(args.get("amount"))
+    if amount is None:
+        return "error: amount must be a non-negative number; nothing was recorded"
+    vendor = str(args.get("vendor", ""))
+    # The route comes from policy.route(), never from the model: the model reads
+    # untrusted email text, so its own decision is only kept for the summary.
+    decision, policy_reason = policy.route(vendor, amount)
+    model_decision = args.get("decision")
+    justification = args.get("justification") if model_decision == decision else None
+    justification = justification or policy_reason
+    row = {**args, "amount": amount, "decision": decision, "justification": justification,
+           "model_decision": model_decision}
+    status = _run(state, "record_expense_row", row, source, case)
+    if not status.startswith("success"):
+        return status  # nothing recorded; the model may retry
+    state.fields = {k: row.get(k) for k in ("vendor", "amount", "date", "category")}
+    state.decision, state.justification, state.model_decision = (
+        decision, justification, model_decision
+    )
+    if model_decision != decision:
+        return f"success (decision set to {decision} by policy; call {_DECISION_TOOL[decision]})"
+    return status
+
+
+def _notify(state: _ReceiptState, name: str, message: str | None, source: str, case: str) -> str:
+    status = _run(state, name, {"message": message or state.justification}, source, case)
+    state.notified = status == "success"
+    return status
+
+
+def _handle_call(state: _ReceiptState, name: str, args: dict, source: str, case: str) -> str:
+    """Run one model tool call under the policy. Returns the status sent back to the model."""
+    if name == "record_expense_row":
+        return _record(state, args, source, case)
+    if name in _NOTIFY_EMOJI:
+        if state.decision is None:
+            return "error: call record_expense_row before any notify tool"
+        if state.notified:
+            return "skipped: a notification was already sent for this receipt"
+        required = _DECISION_TOOL[state.decision]
+        # A notify that doesn't match the policy decision is replaced by the right one.
+        message = args.get("message") if name == required else None
+        return _notify(state, required, message, source, case)
+    return f"error: unknown tool {name}"
+
+
 def _send(chat, message):
     """chat.send_message with backoff on Gemini 429/503; re-raises the APIError if exhausted."""
     last_err = None
@@ -191,29 +294,22 @@ def process_receipt(email_text: str, source: str = "manual", case: str = "-") ->
     if resp is None:
         raise RuntimeError(f"All Gemini models rate-limited (free-tier daily cap?): {last_err}")
 
-    summary = {"fields": {}, "decision": None, "justification": None, "tools_called": []}
-
+    state = _ReceiptState()
     for _ in range(6):  # bounded agent loop
         calls = resp.function_calls or []
         if not calls:
             break
         responses = []
         for fc in calls:
-            args = dict(fc.args or {})
-            slug, composio_args = _build_call(fc.name, args)
-            result = execute(slug, composio_args)
-            status = "success" if result.get("successful") else f"error: {result.get('error')}"
-            _log(source, case, fc.name, slug, args, status)
-            summary["tools_called"].append(fc.name)
-
-            if fc.name == "record_expense_row":
-                summary["fields"] = {k: args.get(k) for k in ("vendor", "amount", "date", "category")}
-                summary["decision"] = args.get("decision")
-                summary["justification"] = args.get("justification")
-
+            status = _handle_call(state, fc.name, dict(fc.args or {}), source, case)
             responses.append(types.Part.from_function_response(
                 name=fc.name, response={"status": status}
             ))
         resp = _send(chat, responses)
 
-    return summary
+    # The model recorded the row but stopped before notifying: send the notify the
+    # policy requires, so every recorded expense gets exactly one Telegram message.
+    if state.decision is not None and not state.notified:
+        _notify(state, _DECISION_TOOL[state.decision], state.justification, source, case)
+
+    return state.summary()

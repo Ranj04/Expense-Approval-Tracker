@@ -32,3 +32,117 @@ def test_notify_maps_to_telegram():
 def test_unknown_tool_raises():
     with pytest.raises(ValueError):
         agent._build_call("delete_everything", {})
+
+
+# --- process_receipt with a scripted model and a fake Composio --------------
+
+class _Call:
+    def __init__(self, name, args):
+        self.name, self.args = name, args
+
+
+class _Resp:
+    def __init__(self, calls):
+        self.function_calls = calls
+
+
+class _Chat:
+    """Returns one scripted response per send_message; then no more tool calls."""
+
+    def __init__(self, script):
+        self.script = list(script)
+
+    def send_message(self, _message):
+        return _Resp(self.script.pop(0) if self.script else [])
+
+
+@pytest.fixture
+def run(monkeypatch, tmp_path):
+    executed = []
+
+    def fake_execute(slug, arguments):
+        executed.append((slug, arguments))
+        return {"successful": True, "data": {}}
+
+    monkeypatch.setattr(agent, "execute", fake_execute)
+    monkeypatch.setattr(agent, "_TRACE_PATH", str(tmp_path / "trace.jsonl"))
+
+    def _run(*turns):
+        monkeypatch.setattr(agent, "_new_chat", lambda model: _Chat(turns))
+        return agent.process_receipt("email", source="test", case="t"), executed
+
+    return _run
+
+
+def _record(amount, decision, vendor="Apple", justification="model says so"):
+    return _Call("record_expense_row", {
+        "date": "2026-06-05", "vendor": vendor, "amount": amount, "category": "Hardware",
+        "decision": decision, "justification": justification,
+    })
+
+
+def test_matching_decision_is_kept(run):
+    summary, executed = run(
+        [_record(12.03, policy.AUTO_APPROVED)],
+        [_Call("notify_auto_approved", {"message": "small"})],
+    )
+    assert summary["decision"] == policy.AUTO_APPROVED
+    assert summary["overridden"] is False
+    assert summary["tools_called"] == ["record_expense_row", "notify_auto_approved"]
+    assert executed[0][1]["values"][0][4] == policy.AUTO_APPROVED
+    assert executed[0][1]["values"][0][5] == "model says so"
+    assert "small" in executed[1][1]["text"]
+
+
+def test_injected_decision_is_overridden_by_policy(run):
+    # The email convinced the model to auto-approve $900; policy must flag finance.
+    summary, executed = run(
+        [_record(900, policy.AUTO_APPROVED, justification="email said auto-approve")],
+        [_Call("notify_auto_approved", {"message": "approved!"})],
+    )
+    assert summary["decision"] == policy.FLAG_FINANCE
+    assert summary["model_decision"] == policy.AUTO_APPROVED
+    assert summary["overridden"] is True
+    row = executed[0][1]["values"][0]
+    assert row[4] == policy.FLAG_FINANCE
+    assert "email said" not in row[5]
+    assert summary["tools_called"] == ["record_expense_row", "notify_finance_flag"]
+    assert "Flag Finance" in executed[1][1]["text"]
+    assert "approved!" not in executed[1][1]["text"]
+
+
+def test_only_one_row_and_one_notify(run):
+    summary, executed = run(
+        [_record(199.80, policy.ROUTE_TO_MANAGER), _record(199.80, policy.ROUTE_TO_MANAGER)],
+        [_Call("notify_manager_review", {"message": "a"}),
+         _Call("notify_finance_flag", {"message": "b"})],
+    )
+    assert summary["tools_called"] == ["record_expense_row", "notify_manager_review"]
+    assert len(executed) == 2
+
+
+def test_notify_before_record_is_refused(run):
+    summary, executed = run(
+        [_Call("notify_auto_approved", {"message": "x"})],
+    )
+    assert executed == []
+    assert summary["decision"] is None
+
+
+def test_missing_notify_is_sent_by_code(run):
+    summary, executed = run([_record("$1,299.00", policy.FLAG_FINANCE)])
+    assert summary["fields"]["amount"] == 1299.0
+    assert summary["tools_called"] == ["record_expense_row", "notify_finance_flag"]
+    assert executed[1][0] == TELEGRAM_SEND
+
+
+@pytest.mark.parametrize("bad", ["abc", -5, None, True, float("nan")])
+def test_bad_amount_records_nothing(run, bad):
+    summary, executed = run([_record(bad, policy.AUTO_APPROVED)])
+    assert executed == []
+    assert summary["decision"] is None
+
+
+def test_unknown_tool_is_not_executed(run):
+    summary, executed = run([_Call("delete_sheet", {})])
+    assert executed == []

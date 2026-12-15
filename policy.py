@@ -1,10 +1,15 @@
-"""Expense routing policy. Phase 1: plain threshold functions, no LLM, no cleverness.
+"""Expense routing policy: plain threshold functions, no LLM, no cleverness.
+
+agent.py calls route() on every expense the model records, so these rules decide the
+route even if the email text talks the model into something else.
 
 Rules:
   amount < $25            -> AUTO_APPROVED
   $25 <= amount <= $500   -> ROUTE_TO_MANAGER
   amount > $500           -> FLAG_FINANCE
-  duplicate vendor+amount -> FLAG_FINANCE
+  duplicate vendor+amount -> FLAG_FINANCE  (planned: route() supports is_duplicate, but
+                                            nothing checks the Sheet for duplicates yet,
+                                            so agent.py always passes False)
 """
 
 AUTO_APPROVE_LIMIT = 25
