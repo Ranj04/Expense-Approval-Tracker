@@ -4,20 +4,18 @@ NOTE: this file is named composio_session.py (NOT composio_client.py) on purpose
 The Composio SDK depends on a PyPI package literally named `composio_client`, and a
 local module of that name shadows it (cwd wins on sys.path), breaking `import composio`.
 
-Verified against live Composio v3 docs (June 2026):
-  - Composio(provider=GoogleProvider())              # providers/google (Gemini)
-  - composio.tools.execute(slug, user_id=..., arguments={...})  # the only call this code uses
-
-The provider's own agent path (composio.tools.get / provider.execute_tool_call) is not
-used: agent.py declares the tools natively for google-genai and every model tool call
-is run through execute() below.
+Only composio.tools.execute(slug, user_id=..., arguments={...}) is used. The
+provider-specific agent path (composio.tools.get / provider.execute_tool_call) is not:
+agent.py declares the tools natively for google-genai and runs every model tool call
+through execute() below. tools.execute() does not go through the provider, so the
+client uses Composio's default provider and the composio-google package (built on the
+deprecated vertexai SDK) is not needed.
 """
 import functools
 
 import config  # loads .env on import; keys are read lazily
 
 from composio import Composio
-from composio_google import GoogleProvider
 
 # Tool slugs — confirmed current (not deprecated) from the Composio toolkit docs.
 GMAIL_FETCH = "GMAIL_FETCH_EMAILS"
@@ -30,7 +28,7 @@ TELEGRAM_SEND = "TELEGRAM_SEND_MESSAGE"
 @functools.cache
 def client() -> Composio:
     """Create the Composio client on first use, so importing this module needs no key."""
-    return Composio(provider=GoogleProvider(), api_key=config.COMPOSIO_API_KEY)
+    return Composio(api_key=config.COMPOSIO_API_KEY)
 
 
 def execute(slug: str, arguments: dict) -> dict:
