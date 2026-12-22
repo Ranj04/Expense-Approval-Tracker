@@ -1,5 +1,5 @@
-composio==0.36.1
-google-genai==3.9.0
+composio==0.37.0
+google-genai==3.12.0
 python-dotenv==1.2.4
-fastapi==0.168.1
-uvicorn[standard]==0.57.0
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
